@@ -1,5 +1,7 @@
-# Borda da VPS: Caddy (HTTPS automático) + a rede "edge", onde todos os projetos se conectam.
-# Os projetos instalam o próprio trecho de Caddy em ./sites (subdomínios) e ./routes (rotas do domínio principal).
+# Borda da VPS: Caddy (HTTPS automático), que serve os sites estáticos e faz proxy para os contêineres.
+# A rede "edge" é criada uma vez por scripts/preparar-vps.sh (com IPv6, para registrar o IP real do visitante).
+name: edge
+
 services:
   caddy:
     image: caddy:2
@@ -11,10 +13,14 @@ services:
       - "443:443/udp"
     environment:
       DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+      DEV_USER: ${DEV_USER:?defina DEV_USER no .env}
+      DEV_PASSWORD_HASH: ${DEV_PASSWORD_HASH:?defina DEV_PASSWORD_HASH no .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./estaticos:/etc/caddy/estaticos:ro
       - ./sites:/etc/caddy/sites:ro
       - ./routes:/etc/caddy/routes:ro
+      - ${SITES_DIR:-/srv/sites}:/srv/sites:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge]
@@ -22,6 +28,8 @@ services:
     cap_add: [NET_BIND_SERVICE]
     security_opt:
       - no-new-privileges:true
+    logging:
+      options: {max-size: "10m", max-file: "5"}
 
 volumes:
   caddy_data:
@@ -29,4 +37,5 @@ volumes:
 
 networks:
   edge:
-    name: edge
+    external: true
+    name: ${EDGE_NETWORK:-edge}

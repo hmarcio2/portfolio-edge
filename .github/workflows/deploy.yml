@@ -1,33 +1,52 @@
-# Deploy da borda (Caddy). Roda manualmente; raramente muda.
+# Borda da VPS (Caddy + Umami). Push em develop só valida; push em prod valida e aplica.
+# O deploy só roda depois de a VPS estar pronta: variável do repositório DEPLOY_ENABLED=true.
 name: Deploy edge
 
 on:
+  push:
+    branches: [develop, prod]
+  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: deploy-edge
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
+  validar:
     runs-on: ubuntu-latest
-    environment: production
     steps:
       - uses: actions/checkout@v4
-      - name: Validar o compose
-        run: DOMAIN=exemplo.com docker compose config -q
+      - name: Scripts e compose
+        run: |
+          set -euo pipefail
+          for f in scripts/*.sh scripts/site-release; do bash -n "$f"; done
+          DOMAIN=exemplo.com DEV_USER=dev DEV_PASSWORD_HASH=x docker compose -f compose.yml config -q
+          POSTGRES_PASSWORD=x APP_SECRET=x TWO_FACTOR_ENCRYPTION_KEY=x docker compose -f analytics/compose.yml config -q
+      - name: Configuração do Caddy
+        run: |
+          set -euo pipefail
+          HASH="$(echo validacao | docker run --rm -i caddy:2 caddy hash-password)"
+          docker run --rm -v "$PWD:/etc/caddy:ro" -e DOMAIN=exemplo.com -e DEV_USER=dev -e DEV_PASSWORD_HASH="$HASH" \
+            caddy:2 caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+
+  aplicar:
+    needs: validar
+    if: github.ref_name == 'prod' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-edge
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
       - name: Configurar SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
       - name: Enviar e aplicar
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -35,10 +54,9 @@ jobs:
           VPS_PORT: ${{ vars.VPS_PORT || '22' }}
         run: |
           set -euo pipefail
-          SSH="ssh -i $HOME/.ssh/deploy_key -p $VPS_PORT -o StrictHostKeyChecking=yes $VPS_USER@$VPS_HOST"
-          SCP="scp -i $HOME/.ssh/deploy_key -P $VPS_PORT -o StrictHostKeyChecking=yes"
-          $SSH "mkdir -p /opt/edge/sites /opt/edge/routes"
-          $SCP compose.yml Caddyfile "$VPS_USER@$VPS_HOST:/opt/edge/"
-          $SSH "cd /opt/edge && test -f .env || { echo 'Falta /opt/edge/.env'; exit 1; }"
-          $SSH "cd /opt/edge && docker compose up -d --wait"
-          $SSH "docker exec edge-caddy caddy validate --config /etc/caddy/Caddyfile && docker exec edge-caddy caddy reload --config /etc/caddy/Caddyfile"
+          SSH_OPCOES="-i $HOME/.ssh/deploy_key -p $VPS_PORT -o StrictHostKeyChecking=yes"
+          NOVO=/opt/edge/.novo
+          ssh $SSH_OPCOES "$VPS_USER@$VPS_HOST" "rm -rf $NOVO && mkdir -p $NOVO"
+          tar -cz Caddyfile compose.yml estaticos analytics/compose.yml scripts \
+            | ssh $SSH_OPCOES "$VPS_USER@$VPS_HOST" "tar -xz -C $NOVO"
+          ssh $SSH_OPCOES "$VPS_USER@$VPS_HOST" "bash $NOVO/scripts/aplicar.sh tudo && rm -rf $NOVO"

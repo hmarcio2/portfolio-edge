@@ -1,0 +1,69 @@
+# Workflow reutilizável: publica um site estático (artefato já construído) na VPS. Serve para o portfólio,
+# landing pages, páginas de captura etc. Veja modelos/deploy-site.yml para o repositório que vai chamar.
+name: Publicar site estático
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        description: nome do site (o mesmo de "import estatico <site>" no Caddy)
+        required: true
+        type: string
+      ambiente:
+        description: prod ou dev
+        required: true
+        type: string
+      artefato:
+        description: nome do artefato com os arquivos prontos (index.html na raiz)
+        default: site
+        type: string
+      porta:
+        description: porta do SSH
+        default: "22"
+        type: string
+    secrets:
+      VPS_HOST: {required: true}
+      VPS_USER: {required: true}
+      VPS_SSH_KEY: {required: true}
+      VPS_KNOWN_HOSTS: {required: true}
+
+permissions:
+  contents: read
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publicar-${{ inputs.site }}-${{ inputs.ambiente }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artefato }}
+          path: publicar
+
+      - name: Configurar SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+
+      - name: Enviar e ativar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ inputs.porta }}
+          SITE: ${{ inputs.site }}
+          AMBIENTE: ${{ inputs.ambiente }}
+        run: |
+          set -euo pipefail
+          test -f publicar/index.html || { echo "O artefato não tem index.html na raiz"; exit 1; }
+          SSH_OPCOES="-i $HOME/.ssh/deploy_key -p $VPS_PORT -o StrictHostKeyChecking=yes"
+          ID="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+          DESTINO="$(ssh $SSH_OPCOES "$VPS_USER@$VPS_HOST" site-release preparar "$SITE" "$AMBIENTE" "$ID")"
+          rsync -rz --chmod=D755,F644 -e "ssh $SSH_OPCOES" publicar/ "$VPS_USER@$VPS_HOST:$DESTINO/"
+          ssh $SSH_OPCOES "$VPS_USER@$VPS_HOST" site-release ativar "$SITE" "$AMBIENTE" "$ID"

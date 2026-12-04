@@ -1,19 +1,41 @@
-# Domínio principal: site estático (portfolio-site) + rotas que os projetos registram em routes/*.caddy
-# (ex.: /api/chat -> portfolio-chat). Subdomínios (filmes., planilhas., ...) ficam em sites/*.caddy.
-# Cada projeto instala o seu arquivo no deploy e recarrega o Caddy; nada aqui precisa mudar por projeto.
-{$DOMAIN} {
-	encode zstd gzip
+# Borda da VPS. Este arquivo só define os trechos reutilizáveis e o painel de acessos; cada site estático
+# tem o seu arquivo em estaticos/. Os projetos em contêiner registram os deles em routes/ e sites/.
+# Os "import" são relativos a este arquivo, para a configuração poder ser validada antes de entrar no ar.
+
+(seguranca) {
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
-	}
-
-	import /etc/caddy/routes/*.caddy
-
-	handle {
-		reverse_proxy site:8080
+		Strict-Transport-Security "max-age=31536000"
+		-Server
 	}
 }
 
-import /etc/caddy/sites/*.caddy
+# Coleta de acessos no próprio domínio do site (sofre menos com bloqueadores). Expõe só o script e o envio;
+# o painel fica em stats.<domínio>.
+(analytics) {
+	@analytics path /_m/script.js /_m/api/send
+	handle @analytics {
+		uri strip_prefix /_m
+		reverse_proxy umami:3000
+	}
+}
+
+# Arquivos publicados pelo comando site-release. Uso: import estatico <site> <prod|dev>
+(estatico) {
+	root * /srv/sites/{args[0]}/{args[1]}/current
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=3600"
+	file_server
+}
+
+# Painel do Umami (login próprio).
+stats.{$DOMAIN} {
+	import seguranca
+	encode zstd gzip
+	reverse_proxy umami:3000
+}
+
+import estaticos/*.caddy
+import sites/*.caddy

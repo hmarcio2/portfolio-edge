@@ -1,0 +1,20 @@
+<!--
+  Monitoramento (Umami) para qualquer site servido por esta borda. Cadastre o site no painel (Settings > Websites),
+  copie o "Website ID" e cole antes de </head> SÓ na versão de produção.
+  data-domains evita contar testes locais e o site de desenvolvimento.
+-->
+<script defer src="/_m/script.js" data-website-id="WEBSITE-ID" data-domains="exemplo.com,www.exemplo.com"></script>
+
+<!-- Clique em botão ou link: aparece em Events com o nome e as propriedades. -->
+<a href="https://wa.me/..." data-umami-event="clique-whatsapp" data-umami-event-posicao="topo">Falar no WhatsApp</a>
+
+<!-- Formulário enviado (conversão). NUNCA mande nome, e-mail, telefone ou outro dado pessoal para o Umami. -->
+<form id="lead">...</form>
+<script>
+  document.getElementById("lead").addEventListener("submit", () => window.umami?.track("lead-enviado", {pagina: location.pathname}));
+</script>
+
+<!--
+  Campanhas: divulgue o link com UTM e o painel separa por origem sem configuração.
+  https://exemplo.com/?utm_source=instagram&utm_medium=bio&utm_campaign=lancamento
+-->

@@ -1,52 +1,149 @@
 # portfolio-edge
 
-Borda da VPS da Hostinger: **Caddy** com HTTPS automático (Let's Encrypt) e a rede Docker `edge`, à qual todos os projetos
-se conectam. Cada projeto (repositório próprio) instala no deploy o seu trecho de Caddy:
+Infraestrutura da VPS: **Caddy** (HTTPS automático) servindo os sites estáticos, **Umami** para o monitoramento de
+acessos de todos eles e o deploy pelo GitHub Actions.
 
-| Pasta na VPS | Quem escreve | Exemplo |
-|---|---|---|
-| `/opt/edge/routes/*.caddy` | deploy do `portfolio-chat` | `/api/chat/*` no domínio principal |
-| `/opt/edge/sites/*.caddy` | deploy de `portfolio-filmes`, `portfolio-planilhas`, `portfolio-langfuse` | `filmes.SEUDOMINIO`, `planilhas.SEUDOMINIO`, `langfuse.SEUDOMINIO` |
+```
+GitHub ── push develop ──► dev.<domínio>   (com senha, fora dos buscadores)
+       └─ push prod ─────► <domínio>       (público)
 
-O domínio principal serve o `portfolio-site` (container `site`, porta 8080).
-
-## Preparar a VPS (uma vez)
-Pressupõe uma VPS Ubuntu da Hostinger com Docker e Compose v2.20 ou superior (há template com Docker no painel).
-
-```bash
-# 1. usuário de deploy (sem senha, só chave SSH) com acesso ao Docker
-sudo adduser --disabled-password --gecos "" deploy
-sudo usermod -aG docker deploy
-sudo mkdir -p /opt/edge/sites /opt/edge/routes /opt/apps && sudo chown -R deploy:deploy /opt/edge /opt/apps
-sudo -u deploy mkdir -p ~deploy/.ssh && sudo -u deploy sh -c 'cat >> ~deploy/.ssh/authorized_keys'   # cole a chave PÚBLICA e Ctrl+D
-
-# 2. firewall: só SSH, HTTP e HTTPS
-sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw allow 443/udp && sudo ufw enable
-
-# 3. configuração da borda
-sudo -u deploy cp /opt/edge/.env.example /opt/edge/.env   # depois de rodar o deploy da borda uma vez, edite DOMAIN
+internet ─► Caddy :80/:443 ─┬─ <domínio>        /srv/sites/portfolio/prod/current   (arquivos)
+                            ├─ dev.<domínio>    /srv/sites/portfolio/dev/current
+                            ├─ <domínio>/_m/*   Umami (só o script e a coleta)
+                            ├─ stats.<domínio>  Umami (painel) ─► PostgreSQL
+                            └─ sites/*.caddy e routes/*.caddy  (projetos em contêiner)
 ```
 
-Gere a chave de deploy **no seu computador** (`ssh-keygen -t ed25519 -f deploy_key -C github-actions`), instale a pública na VPS
-e guarde a privada em GitHub Actions. Segredos do ambiente `production` de **cada** repositório (Settings > Environments):
-
-| Segredo | Valor |
+| Pasta | O que é |
 |---|---|
-| `VPS_HOST` | IP ou hostname da VPS |
-| `VPS_USER` | `deploy` |
-| `VPS_SSH_KEY` | conteúdo da chave privada |
-| `VPS_KNOWN_HOSTS` | saída de `ssh-keyscan -p 22 SEU_IP` (confira a impressão digital no painel da Hostinger) |
-| variável `VPS_PORT` | opcional, se o SSH não estiver na 22 |
+| `estaticos/*.caddy` | um arquivo por site estático |
+| `analytics/` | Umami + PostgreSQL |
+| `scripts/` | preparo da VPS, instalação, publicação atômica (`site-release`), backup, novo site |
+| `modelos/` | workflow e trecho de monitoramento para um site novo |
+| `sites/`, `routes/` | preenchidas pelo deploy dos projetos em contêiner (não versionadas) |
 
-## Ordem do primeiro deploy
-1. DNS: registros `A` de `SEUDOMINIO`, `filmes.SEUDOMINIO`, `planilhas.SEUDOMINIO` (e `langfuse.SEUDOMINIO`, se hospedar o Langfuse) para o IP da VPS.
-2. Este repositório: `Actions > Deploy edge`. Depois, na VPS, crie `/opt/edge/.env` (`DOMAIN=...`) e rode o deploy de novo
-   (o primeiro falha de propósito se o `.env` não existir).
-3. `portfolio-site`, `portfolio-chat`, `portfolio-filmes`, `portfolio-planilhas`: em cada um, crie `/opt/apps/<nome>/.env`
-   a partir do `.env.example` do repositório e rode `Actions > Deploy`.
+## Primeira implantação
+
+Os comandos marcados **(PC)** são no PowerShell; **(VPS)**, depois de `ssh vps`.
+
+### 1. DNS
+No painel do domínio, registros `A` para `@`, `www`, `dev` e `stats` apontando para o IPv4 da VPS. Se houver
+registro `AAAA`, ele precisa ser o IPv6 **desta** VPS em todos os nomes (ou apague os `AAAA`).
+
+### 2. Chaves exclusivas do GitHub **(PC)**
+Quando pedir passphrase, só aperte Enter (o GitHub não digita senha).
+
+```powershell
+ssh-keygen -t ed25519 -C github-web -f $HOME\.ssh\gha_web
+```
+```powershell
+ssh-keygen -t ed25519 -C github-deploy -f $HOME\.ssh\gha_deploy
+```
+```powershell
+scp $HOME\.ssh\gha_web.pub $HOME\.ssh\gha_deploy.pub vps:
+```
+
+### 3. Preparar a VPS **(VPS)**
+
+```bash
+git clone -b prod https://github.com/hmarcio2/portfolio-edge.git
+cd portfolio-edge
+sudo bash scripts/preparar-vps.sh ~/gha_web.pub ~/gha_deploy.pub
+sudo bash scripts/instalar.sh analytics
+```
+
+### 4. Trocar a senha do Umami (antes de publicar o painel)
+**(PC)**, deixando a janela aberta, abra `http://localhost:3010`, entre com `admin` / `umami` e troque a senha.
+
+```powershell
+ssh -L 3010:127.0.0.1:3010 vps
+```
+
+No painel: *Settings > Websites > Add website* (nome e domínio) e copie o **Website ID**.
+
+### 5. Publicar o Caddy **(VPS)**
+
+```bash
+sudo bash scripts/instalar.sh caddy
+```
+
+Confira se não há erro de certificado (Ctrl+C sai):
+
+```bash
+sudo docker logs -f edge-caddy
+```
+
+### 6. Ligar o deploy automático **(PC)**, nesta pasta
+Troque `IP-DA-VPS` (o mesmo `HostName` do `~/.ssh/config`).
+
+```powershell
+.\scripts\configurar-github.ps1 -Repo hmarcio2/portfolio-site -Usuario web -Chave $HOME\.ssh\gha_web -VpsHost IP-DA-VPS
+```
+```powershell
+.\scripts\configurar-github.ps1 -Repo hmarcio2/portfolio-edge -Usuario deploy -Chave $HOME\.ssh\gha_deploy -VpsHost IP-DA-VPS
+```
+```powershell
+gh variable set ANALYTICS_WEBSITE_ID -R hmarcio2/portfolio-site --body "WEBSITE-ID"
+```
+```powershell
+gh variable set DEPLOY_ENABLED -R hmarcio2/portfolio-edge --body true
+```
+```powershell
+gh variable set DEPLOY_ENABLED -R hmarcio2/portfolio-site --body true
+```
+
+### 7. Primeiro deploy do portfólio **(PC)**
+
+```powershell
+gh workflow run deploy.yml -R hmarcio2/portfolio-site --ref develop
+```
+```powershell
+gh workflow run deploy.yml -R hmarcio2/portfolio-site --ref prod
+```
+
+## Dia a dia
+
+1. Trabalhe em `develop` e faça push: aparece em `dev.<domínio>`.
+2. Aprovado? Promova para `prod`:
+
+```powershell
+git switch prod; git merge --ff-only develop; git push; git switch develop
+```
+
+Voltar uma publicação **(VPS)**:
+
+```bash
+sudo -u web site-release listar portfolio prod
+sudo -u web site-release reverter portfolio prod
+```
+
+A reversão vale até o próximo deploy; corrija também no Git (`git revert`).
+
+## Um site novo (landing page, página de captura...)
+
+1. Neste repositório: `bash scripts/novo-site.sh oferta oferta.exemplo.com`, commit e push em `prod`.
+2. DNS `A`/`AAAA` de `oferta.exemplo.com` e `dev.oferta.exemplo.com`.
+3. Cadastre o site no Umami e cole o trecho de `modelos/monitoramento.html`.
+4. No repositório do site: copie `modelos/deploy-site.yml` para `.github/workflows/deploy.yml`, crie `develop` e
+   `prod`, rode `configurar-github.ps1` (usuário `web`) e ligue `DEPLOY_ENABLED`.
+
+Um site estático não recebe formulários sozinho: a página de captura precisa de um serviço para guardar os contatos
+(uma API sua ou de terceiros) e de um aviso de privacidade (LGPD).
+
+## Monitoramento: o que dá para ver
+Visitantes e páginas, origem (referrer) e campanhas UTM, dispositivo, navegador, sistema, país e cidade, eventos de
+clique e formulário, funis, metas, jornadas e retenção. Sem cookies. Bloqueadores de anúncio e visitantes sem
+JavaScript não são contados, então os números são um piso. Disponibilidade, erros e uso de disco da VPS **não** são
+cobertos pelo Umami.
+
+Backup: diário às 03:17 em `/opt/backups` (14 dias), no mesmo disco da VPS; copie para fora de tempos em tempos.
+
+## Projetos em contêiner (depois)
+Continuam usando a rede `edge`: cada deploy instala o seu trecho em `/opt/edge/sites` (subdomínio) ou
+`/opt/edge/routes` (rota do domínio principal) e recarrega o Caddy. Usuário: `deploy`.
 
 ## Segurança
-- Só o Caddy publica portas; os apps ficam na rede interna `edge`.
-- Containers dos apps: `read_only`, sem capabilities, `no-new-privileges`, limite de memória.
-- O deploy usa um usuário sem senha e sem sudo, chave exclusiva para o CI e `StrictHostKeyChecking=yes`.
-- O login no GHCR durante o deploy usa o `GITHUB_TOKEN` do job (expira com ele) e é desfeito no fim.
+- Só o Caddy publica portas na internet; o Umami escuta apenas em `127.0.0.1` além da rede interna.
+- Chaves do CI separadas e sem senha de login: `web` não usa Docker; `deploy` está no grupo `docker` (equivale a
+  root), por isso a chave dele fica só no repositório da borda e nos de projetos em contêiner.
+- Quem tiver permissão de push nesses repositórios controla o que a VPS publica: mantenha 2FA na conta do GitHub.

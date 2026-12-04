@@ -1,0 +1,37 @@
+# Copie para .github/workflows/deploy.yml no repositório de um site estático novo e ajuste SITE e a pasta.
+#   push em develop -> dev.<domínio> (com senha)     push em prod -> <domínio>
+# Segredos: scripts/configurar-github.ps1 do portfolio-edge. Ligue com a variável DEPLOY_ENABLED=true.
+name: Deploy
+
+on:
+  push:
+    branches: [develop, prod]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  construir:
+    if: vars.DEPLOY_ENABLED == 'true' && (github.ref_name == 'develop' || github.ref_name == 'prod')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Se o site precisar de build (Node, Python...), faça aqui e aponte "path" para a pasta gerada.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: public # pasta com o index.html
+          retention-days: 7
+
+  publicar:
+    needs: construir
+    uses: hmarcio2/portfolio-edge/.github/workflows/publicar-estatico.yml@prod
+    with:
+      site: NOME-DO-SITE
+      ambiente: ${{ github.ref_name == 'prod' && 'prod' || 'dev' }}
+    secrets:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}

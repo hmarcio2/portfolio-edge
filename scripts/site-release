@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Publicação atômica de sites estáticos: cada envio vira uma pasta em releases/ e "current" é um link para a ativa.
+#
+#   site-release preparar <site> <prod|dev> <id>   cria a pasta do envio e imprime o caminho
+#   site-release ativar   <site> <prod|dev> <id>   passa a servir o envio (guarda os 5 últimos)
+#   site-release reverter <site> <prod|dev>        volta para o envio anterior ao ativo
+#   site-release listar   <site> <prod|dev>        mostra os envios (o ativo marcado com *)
+set -euo pipefail
+umask 022
+
+BASE="${SITES_DIR:-/srv/sites}"
+MANTER=5
+
+erro() { echo "site-release: $*" >&2; exit 1; }
+
+[[ $# -ge 3 ]] || erro "uso: site-release <preparar|ativar|reverter|listar> <site> <prod|dev> [id]"
+cmd=$1 site=$2 ambiente=$3 id=${4:-}
+[[ $site =~ ^[a-z0-9][a-z0-9-]*$ ]] || erro "nome de site inválido: $site"
+[[ $ambiente == prod || $ambiente == dev ]] || erro "ambiente deve ser prod ou dev"
+
+dir="$BASE/$site/$ambiente"
+
+exigir_id() { [[ $id =~ ^[0-9]{14}-[0-9a-f]{7}$ ]] || erro "id inválido: '$id'"; }
+ativo() { [[ -L "$dir/current" ]] && basename "$(readlink "$dir/current")" || true; }
+envios() { [[ -d "$dir/releases" ]] && ls -1 "$dir/releases" | sort || true; }
+
+apontar() {
+	ln -sfn "releases/$1" "$dir/.current.novo"
+	mv -Tf "$dir/.current.novo" "$dir/current"
+}
+
+case $cmd in
+preparar)
+	exigir_id
+	mkdir -p "$dir/releases/$id"
+	echo "$dir/releases/$id"
+	;;
+ativar)
+	exigir_id
+	[[ -f "$dir/releases/$id/index.html" ]] || erro "envio $id sem index.html; nada foi trocado"
+	apontar "$id"
+	# apaga os envios antigos, nunca o ativo
+	envios | head -n -"$MANTER" | while read -r velho; do
+		[[ $velho == "$id" ]] || rm -rf -- "$dir/releases/$velho"
+	done
+	echo "ativo: $site/$ambiente $id"
+	;;
+reverter)
+	atual=$(ativo)
+	[[ -n $atual ]] || erro "nada publicado em $site/$ambiente"
+	anterior=$(envios | awk -v a="$atual" '$0 < a' | tail -n 1)
+	[[ -n $anterior ]] || erro "não há envio anterior a $atual"
+	apontar "$anterior"
+	echo "revertido: $site/$ambiente $atual -> $anterior"
+	;;
+listar)
+	atual=$(ativo)
+	envios | while read -r e; do
+		if [[ $e == "$atual" ]]; then echo "* $e"; else echo "  $e"; fi
+	done
+	;;
+*)
+	erro "comando desconhecido: $cmd"
+	;;
+esac
