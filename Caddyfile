@@ -22,6 +22,27 @@
 	}
 }
 
+# Login único com 2FA (serviço "acesso", repositório hmarcio2/acesso). Protege um projeto sem senha própria:
+#   painel.{$DOMAIN} {
+#       import seguranca
+#       import autenticado painel      <- nome curto cadastrado em acesso.<domínio>/admin/projetos
+#       reverse_proxy painel:8000
+#   }
+# Antes de cada pedido, o Caddy pergunta ao serviço se a sessão vale para o projeto e o método HTTP; qualquer resposta
+# que não seja 200 (login, "sem permissão") vai direto ao visitante, e o projeto nem chega a ser consultado. Se o
+# serviço cair, o projeto fica fechado. O route mantém a ordem: primeiro apaga os cabeçalhos Remote-* que um
+# visitante pudesse mandar, depois consulta, depois copia os valores confiáveis da resposta.
+(autenticado) {
+	route {
+		request_header -Remote-User
+		request_header -Remote-Role
+		forward_auth acesso:8000 {
+			uri /verificar/{args[0]}
+			copy_headers Remote-User Remote-Role
+		}
+	}
+}
+
 # Arquivos publicados pelo comando site-release. Uso: import estatico <site> <prod|dev>
 (estatico) {
 	root * /srv/sites/{args[0]}/{args[1]}/current
