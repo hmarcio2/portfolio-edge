@@ -63,11 +63,27 @@
 	}
 }
 
-# Painel do Umami (login próprio).
+# Painel do Umami: login único (projeto "stats" do serviço acesso) e, depois dele, o login do próprio Umami.
+# Ficam abertos só os links de compartilhamento que o painel de sites entrega aos clientes (/share/<id>), com os
+# arquivos da página e as chamadas feitas com o token de compartilhamento: o Umami valida esse token (assinado)
+# e só mostra os números daquele site. O painel de sites fala com o Umami pela rede interna e não passa por aqui.
 stats.{$DOMAIN} {
 	import seguranca
 	encode zstd gzip
-	reverse_proxy umami:3000
+
+	@compartilhado path /share/* /api/share/* /_next/* /images/* /icons/* /favicon* /locales/*
+	@com_token header X-Umami-Share-Token *
+
+	handle @compartilhado {
+		reverse_proxy umami:3000
+	}
+	handle @com_token {
+		reverse_proxy umami:3000
+	}
+	handle {
+		import autenticado stats
+		reverse_proxy umami:3000
+	}
 }
 
 import estaticos/*.caddy
