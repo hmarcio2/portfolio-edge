@@ -7,10 +7,13 @@ acessos de todos eles e o deploy pelo GitHub Actions.
 GitHub ── push develop ──► dev.<domínio>   (com senha, fora dos buscadores)
        └─ push prod ─────► <domínio>       (público)
 
-internet ─► Caddy :80/:443 ─┬─ <domínio>        /srv/sites/portfolio/prod/current   (arquivos)
-                            ├─ dev.<domínio>    /srv/sites/portfolio/dev/current
-                            ├─ <domínio>/_m/*   Umami (só o script e a coleta)
-                            ├─ stats.<domínio>  Umami (painel) ─► PostgreSQL
+internet ─► Caddy :80/:443 ─┬─ <domínio>          /srv/sites/portfolio/prod/current   (arquivos)
+                            ├─ dev.<domínio>      /srv/sites/portfolio/dev/current
+                            ├─ <site>.<domínio>   /srv/sites/<site>/dev/current       (prévia de cliente)
+                            ├─ domínio do cliente /srv/sites/<site>/prod/current
+                            ├─ */_m/*             Umami (só o script e a coleta)
+                            ├─ stats.<domínio>    Umami (painel) ─► PostgreSQL
+                            ├─ painel.<domínio>   painel-sites (KPIs, SEO, relatórios; com senha)
                             └─ sites/*.caddy e routes/*.caddy  (projetos em contêiner)
 ```
 
@@ -119,13 +122,29 @@ sudo -u web site-release reverter portfolio prod
 
 A reversão vale até o próximo deploy; corrija também no Git (`git revert`).
 
-## Um site novo (landing page, página de captura...)
+## Um site novo (cliente, landing page, página de captura...)
 
-1. Neste repositório: `bash scripts/novo-site.sh oferta oferta.exemplo.com`, commit e push em `prod`.
-2. DNS `A`/`AAAA` de `oferta.exemplo.com` e `dev.oferta.exemplo.com`.
-3. Cadastre o site no Umami e cole o trecho de `modelos/monitoramento.html`.
-4. No repositório do site: copie `modelos/deploy-site.yml` para `.github/workflows/deploy.yml`, crie `develop` e
-   `prod`, rode `configurar-github.ps1` (usuário `web`) e ligue `DEPLOY_ENABLED`.
+Cada site tem um nome curto (`betotica`) e passa por duas fases:
+
+| Fase | Endereço | Branch | Quem vê |
+|---|---|---|---|
+| Prévia | `<nome>.<seu domínio>` | `develop` | qualquer pessoa com o link; fora dos buscadores (`noindex`) |
+| Produção | domínio do cliente (e `www`) | `prod` | público, indexado |
+
+**Uma vez só:** no DNS do seu domínio, um registro `A` curinga `*` apontando para o IPv4 da VPS (e `AAAA` curinga
+para o IPv6, se usar). Com ele, cada prévia nova funciona sem mexer no DNS. Os nomes `www`, `dev`, `stats` e
+`painel` continuam com os registros próprios.
+
+1. Neste repositório: `bash scripts/novo-site.sh betotica`, commit e push em `develop` e depois em `prod`.
+2. No repositório do site: copie `modelos/deploy-site.yml` para `.github/workflows/deploy.yml` (troque
+   `NOME-DO-SITE` e a pasta), crie `develop` e `prod`, rode `configurar-github.ps1` (usuário `web`) e ligue
+   `DEPLOY_ENABLED`. O push em `develop` publica a prévia.
+3. Cadastre o site no painel (`painel.<seu domínio>`, repositório `painel-sites`): ele cria o site no Umami e
+   mostra o Website ID para colar no site.
+4. Quando o cliente tiver domínio: `bash scripts/novo-site.sh betotica betotica.com.br`, push, registros `A` do
+   domínio e do `www` no DNS do cliente, e push em `prod` no repositório do site.
+
+Nomes reservados: `portfolio`, `www`, `dev`, `stats`, `painel`.
 
 Um site estático não recebe formulários sozinho: a página de captura precisa de um serviço para guardar os contatos
 (uma API sua ou de terceiros) e de um aviso de privacidade (LGPD).

@@ -30,6 +30,18 @@
 	file_server
 }
 
+# Prévia de um site de cliente em <site>.<domínio> (branch develop): sem senha, mas fora dos buscadores.
+# Uso: import previa <site>. O registro DNS curinga (*.<domínio>) evita criar DNS para cada cliente novo.
+(previa) {
+	import seguranca
+	header X-Robots-Tag "noindex, nofollow"
+	encode zstd gzip
+	import analytics
+	handle {
+		import estatico {args[0]} dev
+	}
+}
+
 # Painel do Umami (login próprio).
 stats.{$DOMAIN} {
 	import seguranca

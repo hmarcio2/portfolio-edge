@@ -1,0 +1,4 @@
+# betotica: prévia em betotica.{$DOMAIN} (branch develop, fora dos buscadores).
+betotica.{$DOMAIN} {
+	import previa betotica
+}

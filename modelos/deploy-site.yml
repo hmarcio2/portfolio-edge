@@ -1,5 +1,6 @@
 # Copie para .github/workflows/deploy.yml no repositório de um site estático novo e ajuste SITE e a pasta.
-#   push em develop -> dev.<domínio> (com senha)     push em prod -> <domínio>
+#   push em develop -> prévia <site>.<seu domínio> (fora dos buscadores)     push em prod -> domínio do site
+# O trecho do Caddy vem de scripts/novo-site.sh (portfolio-edge).
 # Segredos: scripts/configurar-github.ps1 do portfolio-edge. Ligue com a variável DEPLOY_ENABLED=true.
 name: Deploy
 
