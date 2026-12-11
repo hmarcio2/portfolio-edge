@@ -35,9 +35,14 @@ aplicar_caddy() {
 		cp "$destino"/sites/*.caddy "$novo/sites/" 2>/dev/null || true
 		cp "$destino"/routes/*.caddy "$novo/routes/" 2>/dev/null || true
 		chmod -R a+rX "$novo"
-		docker exec edge-caddy rm -rf /tmp/novo
-		docker cp "$novo/." edge-caddy:/tmp/novo
-		docker exec edge-caddy caddy validate --adapter caddyfile --config /tmp/novo/Caddyfile
+		# valida num contêiner descartável com a mesma imagem e as mesmas variáveis do Caddy no ar.
+		# (copiar para dentro do edge-caddy deixava arquivos que ele, sem capabilities, não conseguia apagar)
+		variaveis=$(mktemp)
+		trap 'rm -rf "$novo" "$variaveis"' EXIT
+		docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' edge-caddy | grep -E '^(DOMAIN|DEV_USER|DEV_PASSWORD_HASH)=' > "$variaveis"
+		docker run --rm --network none --env-file "$variaveis" -v "$novo:/etc/caddy:ro" \
+			"$(docker inspect -f '{{.Config.Image}}' edge-caddy)" \
+			caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
 	fi
 
 	copiar "$origem/compose.yml" "$destino/compose.yml"
