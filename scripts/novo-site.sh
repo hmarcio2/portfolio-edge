@@ -16,7 +16,7 @@ nome=${1:-} dominio=${2:-}
 [[ $dominio != www.* ]] || { echo "informe o domínio sem www (o www é criado junto)"; exit 1; }
 arquivo="$(cd "$(dirname "$0")/.." && pwd)/estaticos/$nome.caddy"
 case $nome in
-portfolio | www | dev | stats | painel) echo "o nome '$nome' é reservado (já é um subdomínio da borda)"; exit 1 ;;
+portfolio | www | dev | stats | painel | monitor) echo "o nome '$nome' é reservado (já é um subdomínio da borda)"; exit 1 ;;
 esac
 
 {

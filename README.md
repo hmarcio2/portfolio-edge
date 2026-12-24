@@ -144,7 +144,7 @@ para o IPv6, se usar). Com ele, cada prévia nova funciona sem mexer no DNS. Os 
 4. Quando o cliente tiver domínio: `bash scripts/novo-site.sh betotica betotica.com.br`, push, registros `A` do
    domínio e do `www` no DNS do cliente, e push em `prod` no repositório do site.
 
-Nomes reservados: `portfolio`, `www`, `dev`, `stats`, `painel`.
+Nomes reservados: `portfolio`, `www`, `dev`, `stats`, `painel`, `monitor`.
 
 Um site estático não recebe formulários sozinho: a página de captura precisa de um serviço para guardar os contatos
 (uma API sua ou de terceiros) e de um aviso de privacidade (LGPD).
