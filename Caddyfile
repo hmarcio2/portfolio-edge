@@ -2,6 +2,18 @@
 # tem o seu arquivo em estaticos/. Os projetos em contêiner registram os deles em routes/ e sites/.
 # Os "import" são relativos a este arquivo, para a configuração poder ser validada antes de entrar no ar.
 
+# Conta pedidos, respostas e tempo de cada site, para a central de monitoramento. Não guarda IP nem endereço de página.
+{
+	metrics {
+		per_host
+	}
+}
+
+# Só dentro do Docker: a porta 9180 não é publicada na VPS.
+http://:9180 {
+	metrics
+}
+
 (seguranca) {
 	header {
 		X-Content-Type-Options nosniff

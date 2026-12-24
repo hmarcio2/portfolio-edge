@@ -23,7 +23,7 @@ services:
       - ${SITES_DIR:-/srv/sites}:/srv/sites:ro
       - caddy_data:/data
       - caddy_config:/config
-    networks: [edge]
+    networks: [edge, metricas]
     # uso normal: 20 a 40 MiB. O Caddy lê o teto e ajusta o GOMEMLIMIT sozinho.
     mem_limit: 512m
     cap_drop: [ALL]
@@ -41,3 +41,7 @@ networks:
   edge:
     external: true
     name: ${EDGE_NETWORK:-edge}
+  # por onde a central de monitoramento lê os números do Caddy (porta 9180); sem saída para a internet
+  metricas:
+    name: edge-metricas
+    internal: true
