@@ -1,0 +1,4 @@
+# coim: prévia em coim.{$DOMAIN} (branch develop, fora dos buscadores).
+coim.{$DOMAIN} {
+	import previa coim
+}
