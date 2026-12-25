@@ -52,6 +52,13 @@ aplicar_caddy() {
 
 	(cd "$destino" && docker compose up -d --wait)
 	docker exec edge-caddy caddy reload --adapter caddyfile --config /etc/caddy/Caddyfile
+
+	# a central de monitoramento refaz a lista de sites que ela checa. Se falhar, a borda já está no ar: só avisa.
+	local central=${CENTRAL_DIR:-/opt/apps/central}
+	if [[ -f $central/scripts/sites.sh ]]; then
+		CENTRAL_DIR=$central EDGE_SITES=$destino/sites bash "$central/scripts/sites.sh" atualizar ||
+			echo "Aviso: a central não atualizou a lista de sites; refaça o deploy dela."
+	fi
 }
 
 case $alvo in
